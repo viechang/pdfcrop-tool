@@ -1,0 +1,18 @@
+# 虚拟环境与构建产物
+.venv/
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+
+# 测试与工具缓存
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 本地归档（原始 exe 与反编译产物，不公开）
+legacy/
+
+# 运行时产物
+*.log

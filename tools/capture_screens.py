@@ -90,7 +90,8 @@ def main() -> None:
     about = build_text_dialog(
         root,
         "关于",
-        "作者：张悦\n邮箱：viechang@foxmail.com\n版本：2.0.0（Python 3.14 重构版）\n"
+        "创意来源：叶腾飞（原版 1.1.0）\n作者：张悦\n邮箱：viechang@foxmail.com\n"
+        "版本：2.0.0（Python 3.14 重构版）\n"
         "许可：PolyForm Noncommercial 1.0.0\n　　　源码开放 · 免费使用 · 禁止商用",
         heading="PDF 选区裁剪合并工具",
     )

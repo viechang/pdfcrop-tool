@@ -333,6 +333,7 @@ class App:
         show_text_dialog(
             self.root,
             "关于",
+            "创意来源：叶腾飞（原版 1.1.0）\n"
             "作者：张悦\n"
             "邮箱：viechang@foxmail.com\n"
             f"版本：{__version__}（Python 3.14 重构版）\n"

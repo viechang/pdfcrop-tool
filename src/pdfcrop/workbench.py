@@ -43,6 +43,19 @@ WORKBENCH_TIPS = {
 }
 
 
+def resize_ratio(ow: float, oh: float, dx: float, dy: float) -> float:
+    """右下角等比缩放的缩放比例。
+
+    以拖动位移更明显的那根轴计算相对变化，未拖动时返回 1.0。
+    旧实现是 ``min(ow+dx, oh+dy) / max(ow, oh)``：非正方形卡片一按下
+    （dx=dy≈0）比例就变成「短边/长边」，卡片会瞬间缩小，故改为按主导轴计算。
+    """
+    if ow <= 0 or oh <= 0:
+        return 1.0
+    ratio = (ow + dx) / ow if abs(dx) >= abs(dy) else (oh + dy) / oh
+    return max(0.05, ratio)
+
+
 class LayoutWorkbench(tk.Toplevel):
     """所见即所得拼版工作台。"""
 
@@ -495,9 +508,12 @@ class LayoutWorkbench(tk.Toplevel):
             card.x = max(0.0, min(ox + dx, self.page_w - card.w))
             card.y = max(0.0, min(oy + dy, self.page_h - card.h))
         else:
-            ratio = max(0.1, min(ow + dx, oh + dy) / max(ow, oh))
-            card.w = min(max(20.0, ow * ratio), self.page_w - card.x)
-            card.h = min(max(20.0, oh * ratio), self.page_h - card.y)
+            ratio = resize_ratio(ow, oh, dx, dy)
+            # 等比缩放同时夹到页面剩余空间与最小尺寸
+            ratio = min(ratio, (self.page_w - card.x) / ow, (self.page_h - card.y) / oh)
+            ratio = max(ratio, 20.0 / ow, 20.0 / oh)
+            card.w = ow * ratio
+            card.h = oh * ratio
         self.redraw()
 
     def on_canvas_release(self, _event=None) -> None:

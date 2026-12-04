@@ -1,6 +1,7 @@
 # 虚拟环境与构建产物
 .venv/
 build/
+build_exe/
 dist/
 *.egg-info/
 __pycache__/
@@ -13,6 +14,10 @@ __pycache__/
 
 # 本地归档（原始 exe 与反编译产物，不公开）
 legacy/
+
+# 个人助手 / 本地工具
+.workbuddy/
+tools/upx/
 
 # 运行时产物
 *.log

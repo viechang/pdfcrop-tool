@@ -1,8 +1,8 @@
 """打包 / 无安装运行入口：把 src 加入路径后调用 pdfcrop 主程序。
 
-PyInstaller 打包示例（Windows）：
-    .venv\\Scripts\\pyinstaller --noconfirm --clean --onefile --windowed ^
-        --name "PDF选区裁剪合并工具" --paths src --collect-all pymupdf tools/launcher.py
+打包统一走 ``tools/build_exe.py``（默认 Nuitka，可切 PyInstaller + Cython）::
+
+    python tools/build_exe.py
 """
 
 from __future__ import annotations

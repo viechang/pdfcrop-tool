@@ -31,6 +31,7 @@ WORK = PROJECT / "build_exe" / "cython"
 MODULES = (
     "__main__",
     "app",
+    "dpi",
     "log",
     "models",
     "pdfops",

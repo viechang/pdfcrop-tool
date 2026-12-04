@@ -7,6 +7,8 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from .dpi import ui_scale
+
 FONT_FAMILY = "Microsoft YaHei UI"
 FONT_SIZE = 10
 FONT = (FONT_FAMILY, FONT_SIZE)
@@ -47,10 +49,10 @@ SELECT_ACTIVE = "#e63946"
 SELECT_NORMAL = "#2a9d8f"
 
 
-def _colored_button(style: ttk.Style, name: str, base: str, hover: str, pressed: str) -> None:
+def _colored_button(style: ttk.Style, name: str, base: str, hover: str, pressed: str, padding: tuple[int, int]) -> None:
     style.configure(
         name,
-        padding=(12, 5),
+        padding=padding,
         background=base,
         foreground="#ffffff",
         bordercolor=base,
@@ -88,9 +90,15 @@ def apply_theme(root: tk.Misc) -> ttk.Style:
     style.configure("Muted.TLabel", background=BG, foreground=MUTED, font=FONT_SMALL)
     style.configure("Status.TLabel", background=BG, foreground=MUTED)
 
+    # ttk 的内边距单位是像素，按当前 DPI 放大才能与点值字体保持比例
+    scale = ui_scale(root)
+
+    def _pad(x: float, y: float) -> tuple[int, int]:
+        return max(2, round(x * scale)), max(1, round(y * scale))
+
     style.configure(
         "TButton",
-        padding=(10, 4),
+        padding=_pad(10, 4),
         background="#f7f8fa",
         bordercolor=BORDER,
         lightcolor="#f7f8fa",
@@ -102,17 +110,17 @@ def apply_theme(root: tk.Misc) -> ttk.Style:
         background=[("disabled", "#f1f2f4"), ("pressed", "#dfe4ea"), ("active", "#e9edf3")],
         foreground=[("disabled", "#a8adb5")],
     )
-    _colored_button(style, "Accent.TButton", ACCENT, ACCENT_HOVER, ACCENT_PRESSED)
-    _colored_button(style, "Success.TButton", SUCCESS, SUCCESS_HOVER, SUCCESS_PRESSED)
-    _colored_button(style, "Danger.TButton", DANGER, DANGER_HOVER, DANGER_PRESSED)
-    _colored_button(style, "ReplaceOn.TButton", ACCENT, ACCENT_HOVER, ACCENT_PRESSED)
-    _colored_button(style, "EraseOn.TButton", DANGER, DANGER_HOVER, DANGER_PRESSED)
-    style.configure("Compact.TButton", padding=(6, 4))
-    style.configure("ReplaceOn.TButton", padding=(6, 4))
-    style.configure("EraseOn.TButton", padding=(6, 4))
+    accent_pad = _pad(12, 5)
+    compact_pad = _pad(6, 4)
+    _colored_button(style, "Accent.TButton", ACCENT, ACCENT_HOVER, ACCENT_PRESSED, accent_pad)
+    _colored_button(style, "Success.TButton", SUCCESS, SUCCESS_HOVER, SUCCESS_PRESSED, accent_pad)
+    _colored_button(style, "Danger.TButton", DANGER, DANGER_HOVER, DANGER_PRESSED, accent_pad)
+    _colored_button(style, "ReplaceOn.TButton", ACCENT, ACCENT_HOVER, ACCENT_PRESSED, compact_pad)
+    _colored_button(style, "EraseOn.TButton", DANGER, DANGER_HOVER, DANGER_PRESSED, compact_pad)
+    style.configure("Compact.TButton", padding=compact_pad)
 
     style.configure("TLabelframe", background=BG, bordercolor=BORDER, relief="solid", borderwidth=1)
     style.configure("TLabelframe.Label", background=BG, foreground=MUTED, font=FONT_SMALL)
     style.configure("TSeparator", background=BORDER)
-    style.configure("TEntry", fieldbackground=PANEL, bordercolor=BORDER, padding=(6, 3))
+    style.configure("TEntry", fieldbackground=PANEL, bordercolor=BORDER, padding=_pad(6, 3))
     return style

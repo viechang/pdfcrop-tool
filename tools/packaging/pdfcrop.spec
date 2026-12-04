@@ -39,6 +39,8 @@ APP_NAME = os.environ.get("PDFCROP_EXE_NAME", "PDF选区裁剪合并工具")
 ENTRY = os.environ.get("PDFCROP_ENTRY") or str(PROJECT / "tools" / "launcher.py")
 CONSOLE = os.environ.get("PDFCROP_CONSOLE") == "1"
 ICON = PROJECT / "src" / "pdfcrop" / "assets" / "app.ico"
+# 运行时用 PNG 设置窗口标题栏图标（EXE 的 icon 参数只影响资源管理器里的文件图标）
+WINDOW_ICON = PROJECT / "src" / "pdfcrop" / "assets" / "app.png"
 
 # ---------------------------------------------------------------- 依赖裁剪
 # 运行时完全用不到：pymupdf 2.x 的强依赖（版面分析/OCR/文档理解），单个就有几十 MB
@@ -155,7 +157,7 @@ a = Analysis(
     [ENTRY],
     pathex=[str(SRC)],
     binaries=[],
-    datas=[],
+    datas=[(str(WINDOW_ICON), "pdfcrop/assets")] if WINDOW_ICON.is_file() else [],
     hiddenimports=HIDDEN_IMPORTS,
     hookspath=[],
     hooksconfig={},

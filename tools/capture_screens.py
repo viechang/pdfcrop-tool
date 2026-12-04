@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
 import ctypes.wintypes
 import sys
@@ -18,20 +17,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from PIL import ImageGrab
 
+from pdfcrop import dpi
 from pdfcrop.app import App
 from pdfcrop.models import Card, Rect, Selection, TextEdit
 from pdfcrop.widgets import build_text_dialog
 
 
 def _top_level_hwnd(window: tk.Misc) -> int:
-    """沿父窗口链找到 Tk toplevel 的顶层 HWND。"""
+    """找到该 Tk 窗口自己的顶层 HWND（对话框的 owner 是主窗口，不能用 GetParent 链）。"""
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     hwnd = int(window.winfo_id())
-    while True:
-        parent = user32.GetParent(hwnd)
-        if not parent:
-            return hwnd
-        hwnd = parent
+    root_hwnd = user32.GetAncestor(hwnd, 2)  # GA_ROOT：同一窗口树的根，不含 owner
+    return int(root_hwnd) if root_hwnd else hwnd
 
 
 def grab_window(window: tk.Misc, path: Path) -> None:
@@ -40,6 +37,7 @@ def grab_window(window: tk.Misc, path: Path) -> None:
     window.wm_attributes("-topmost", True)
     window.update()
     time.sleep(0.8)
+    window.update()  # 让 after() 里的防抖重绘/布局在截图前完成
     try:
         # 置顶后按屏幕区域截整窗（含标题栏/菜单栏）
         hwnd = _top_level_hwnd(window)
@@ -55,23 +53,13 @@ def grab_window(window: tk.Misc, path: Path) -> None:
     print(f"saved {path}  ({image.width}x{image.height})")
 
 
-def _enable_dpi_awareness() -> None:
-    """让 ctypes/Tk/ImageGrab 使用同一套物理像素坐标。"""
-    with contextlib.suppress(Exception):
-        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # type: ignore[attr-defined]
-        return
-    with contextlib.suppress(Exception):
-        ctypes.windll.user32.SetProcessDPIAware()  # type: ignore[attr-defined]
-
-
 def main() -> None:
-    _enable_dpi_awareness()
+    dpi.enable_dpi_awareness()
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "screenshots")
     out.mkdir(parents=True, exist_ok=True)
 
     root = tk.Tk()
     app = App(root)
-    root.geometry("1320x980")
     root.update()
 
     # 主窗口：载入示例 + 两个选区 + 一条改写记录
@@ -101,7 +89,6 @@ def main() -> None:
     # 工作台：两张卡片摆到画布上
     app.open_workbench()
     workbench = app.workbench
-    workbench.geometry("1360x940")
     workbench.update_idletasks()
     workbench.pages[0].append(Card(0, 40, 60, 420, 130))
     workbench.pages[0].append(Card(1, 60, 240, 420, 130))

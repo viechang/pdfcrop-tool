@@ -15,9 +15,11 @@ def main() -> None:
     import tkinter as tk
 
     from .app import App
+    from .dpi import enable_dpi_awareness
     from .log import install_excepthook, install_tk_exception_handler
 
     install_excepthook()
+    enable_dpi_awareness()  # 必须在创建 Tk 之前，保证高分屏渲染正确
     root = tk.Tk()
     install_tk_exception_handler(root)
     App(root)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import tkinter as tk
 from collections.abc import Iterable
@@ -12,7 +13,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import pymupdf
 from PIL import Image, ImageTk
 
-from . import __version__, pdfops
+from . import __version__, dpi, pdfops
 from . import project as prj
 from .log import logger
 from .models import EditMode, Rect, Selection, TextEdit, WorkbenchState
@@ -31,7 +32,31 @@ from .theme import (
 from .utils import open_folder
 from .widgets import PreviewDialog, ScrollableFrame, attach_tooltips, show_text_dialog
 
-APP_TITLE = "PDF 选区裁剪合并工具 — 张悦 制作"
+APP_TITLE = "PDF 选区裁剪合并工具"
+
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+
+
+def _asset(name: str) -> Path:
+    """定位资源文件：源码运行时在包内，PyInstaller 运行时在解包目录。"""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "pdfcrop" / "assets" / name
+        if bundled.is_file():
+            return bundled
+    return ASSETS_DIR / name
+
+
+def set_window_icon(root: tk.Misc) -> None:
+    """把标题栏/任务栏的 Tk 默认图标换成项目图标（对之后创建的子窗口同样生效）。"""
+    try:
+        icon = tk.PhotoImage(file=str(_asset("app.png")))
+    except tk.TclError:
+        logger.exception("加载窗口图标失败")
+        return
+    root.iconphoto(True, icon)
+    root._pdfcrop_icon = icon  # type: ignore[attr-defined]  # 防止 PhotoImage 被回收后图标变成空白
+
 
 # 主窗口按钮悬停提示（键为按钮文本）
 BUTTON_TIPS = {
@@ -66,9 +91,9 @@ class App:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title(APP_TITLE)
-        root.geometry("1240x880")
-        root.minsize(1040, 840)
+        set_window_icon(root)
         apply_theme(root)
+        dpi.apply_window_size(root, 1240, 880, 1040, 840)
 
         # 文档状态
         self.docs: list[pymupdf.Document] = []
@@ -86,6 +111,7 @@ class App:
         self.selected: int | None = None
         self.edit_mode = EditMode.REPLACE
         self.project_path = ""
+        self.sample_path = ""
         self.workbench_state: WorkbenchState | None = None
         self.workbench = None  # LayoutWorkbench | None（延迟导入，避免循环）
 
@@ -206,7 +232,6 @@ class App:
         body.pack(side="top", fill="both", expand=True)
 
         left = ttk.Frame(body)
-        left.pack(side="left", fill="both", expand=True)
         self.canvas = tk.Canvas(left, bg=CANVAS_BG, highlightthickness=1, highlightbackground=BORDER)
         self.hbar = ttk.Scrollbar(left, orient="horizontal", command=self.canvas.xview)
         self.vbar = ttk.Scrollbar(left, orient="vertical", command=self.canvas.yview)
@@ -221,8 +246,10 @@ class App:
         self.canvas.bind("<Control-MouseWheel>", self.on_ctrl_wheel)
         self.canvas.bind("<Configure>", self._on_canvas_configure)
 
-        right = ScrollableFrame(body, width=318)
+        # 侧栏先于画布 pack：窗口变窄时优先压缩画布，侧栏不会被裁掉
+        right = ScrollableFrame(body, width=dpi.px(self.root, 318))
         right.pack(side="right", fill="y", padx=(10, 0))
+        left.pack(side="left", fill="both", expand=True)
         self._build_sidebar(right.body)
 
     def _build_sidebar(self, parent: ttk.Frame) -> None:
@@ -274,7 +301,9 @@ class App:
 
         edit = ttk.LabelFrame(parent, text=" 选区预览与文字修改 ", padding=6)
         edit.pack(fill="x", pady=(6, 0))
-        self.preview_canvas = tk.Canvas(edit, height=150, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        self.preview_canvas = tk.Canvas(
+            edit, height=dpi.px(self.root, 150), bg=PANEL, highlightthickness=1, highlightbackground=BORDER
+        )
         self.preview_canvas.pack(fill="x")
         self.preview_canvas.bind("<ButtonPress-1>", self.on_preview_press)
         self.preview_canvas.bind("<B1-Motion>", self.on_preview_drag)
@@ -571,7 +600,8 @@ class App:
         self.set_status("渲染中…")
         self.root.update_idletasks()
         try:
-            img = pdfops.render_page_image(self.doc, self.cur_page, self.zoom)
+            scale = self.display_scale()
+            img = pdfops.render_page_image(self.doc, self.cur_page, scale)
             self.photo = ImageTk.PhotoImage(img)
             self.canvas.delete("all")
             self.canvas.create_image(0, 0, anchor="nw", image=self.photo)
@@ -596,15 +626,23 @@ class App:
         """没有打开 PDF 时在画布上给出三步引导，避免新用户面对空界面。"""
         self.canvas.delete("all")
         self.root.update_idletasks()
-        w = max(self.canvas.winfo_width(), 420)
-        h = max(self.canvas.winfo_height(), 320)
+        w = max(self.canvas.winfo_width(), dpi.px(self.root, 420))
+        h = max(self.canvas.winfo_height(), dpi.px(self.root, 320))
         cx = w / 2.0
-        self.canvas.create_text(
-            cx, h / 2.0 - 110, text="三步做出一份新 PDF", font=("Microsoft YaHei UI", 18), fill="#2c3e50"
+        title = self.canvas.create_text(
+            cx,
+            h * 0.28,
+            text="三步做出一份新 PDF",
+            anchor="n",
+            font=("Microsoft YaHei UI", 18),
+            fill="#2c3e50",
         )
+        title_box = self.canvas.bbox(title)
+        body_y = (title_box[3] if title_box else int(h * 0.28)) + dpi.px(self.root, 24)
         self.canvas.create_text(
             cx,
-            h / 2.0 - 10,
+            body_y,
+            anchor="n",
             text=(
                 "① 点左上「＋ 添加 PDF」选文件，或直接点「载入示例」\n"
                 "② 在页面上按住左键拖出题目区域，可翻页、可添加多个 PDF\n"
@@ -619,8 +657,17 @@ class App:
 
     # ── 画布框选 ──────────────────────────────────────────────
 
+    def display_scale(self) -> float:
+        """画布上 1 pt 对应的物理像素数：用户缩放 × 屏幕 DPI 倍率。
+
+        这样「100%」在高分屏上仍占据与 96 DPI 屏相同的物理大小，
+        选区坐标（pt）与画布像素的换算也统一走这里。
+        """
+        return self.zoom * dpi.ui_scale(self.root)
+
     def _canvas_to_pt(self, x: float, y: float) -> tuple[float, float]:
-        return x / self.zoom, y / self.zoom
+        scale = self.display_scale()
+        return x / scale, y / scale
 
     def on_press(self, event) -> None:
         if not self.doc:
@@ -681,15 +728,16 @@ class App:
 
     def redraw_rects(self) -> None:
         self.canvas.delete("sel")
+        scale = self.display_scale()
         for i, sel in enumerate(self.selections):
             if sel.page != self.cur_page:
                 continue
             r = sel.rect
             self.canvas.create_rectangle(
-                r.x0 * self.zoom,
-                r.y0 * self.zoom,
-                r.x1 * self.zoom,
-                r.y1 * self.zoom,
+                r.x0 * scale,
+                r.y0 * scale,
+                r.x1 * scale,
+                r.y1 * scale,
                 outline=SELECT_NORMAL,
                 width=2,
                 tags=("sel", f"sel_{i}"),
@@ -699,10 +747,10 @@ class App:
             if sel.page == self.cur_page:
                 r = sel.rect
                 self.canvas.create_rectangle(
-                    r.x0 * self.zoom,
-                    r.y0 * self.zoom,
-                    r.x1 * self.zoom,
-                    r.y1 * self.zoom,
+                    r.x0 * scale,
+                    r.y0 * scale,
+                    r.x1 * scale,
+                    r.y1 * scale,
                     outline=SELECT_ACTIVE,
                     width=3,
                     tags="sel",
@@ -772,8 +820,9 @@ class App:
             self.clear_preview()
             return
         sel = self.selections[index]
+        render_zoom = 2.0 * dpi.ui_scale(self.root)
         try:
-            img = pdfops.render_selection_image(self.doc, sel, zoom=2.0)
+            img = pdfops.render_selection_image(self.doc, sel, zoom=render_zoom)
         except Exception as exc:
             logger.exception("渲染选区预览失败")
             self.clear_preview()
@@ -783,7 +832,7 @@ class App:
         avail_w = self.preview_canvas.winfo_width() - 6
         avail_h = self.preview_canvas.winfo_height() - 6
         if avail_w < 60 or avail_h < 60:  # 窗口还没布局完，用默认尺寸
-            avail_w, avail_h = 300, 182
+            avail_w, avail_h = dpi.px(self.root, 300), dpi.px(self.root, 182)
         ratio = min(avail_w / img.width, avail_h / img.height, 1.0)
         if ratio < 1.0:
             img = img.resize(
@@ -791,7 +840,7 @@ class App:
                 Image.Resampling.LANCZOS,
             )
         self.preview_photo = ImageTk.PhotoImage(img)
-        self.preview_scale = 2.0 * ratio
+        self.preview_scale = render_zoom * ratio
 
         canvas_w = max(self.preview_canvas.winfo_width(), img.width)
         canvas_h = max(self.preview_canvas.winfo_height(), img.height)
@@ -960,20 +1009,24 @@ class App:
             messagebox.showinfo("提示", "请先关闭拼版工作台，再载入示例。", parent=self.root)
             self.workbench.lift()
             return
-        path = str(Path(tempfile.gettempdir()) / "PDFCropTool_示例.pdf")
-        if path in self.doc_paths:
-            self.cur_file = self.doc_paths.index(path)
+        if self.sample_path and self.sample_path in self.doc_paths:
+            self.cur_file = self.doc_paths.index(self.sample_path)
             self.cur_page = self.doc_start[self.cur_file]
             self.refresh_pdf_list()
             self.render_page()
             self.set_status("示例已在文件列表中，已切换到它")
             return
+        # 独立临时目录 + 固定文件名：既避免另一个运行实例锁住同名文件，
+        # 又让文件列表/状态栏显示「示例作业.pdf」而不是随机后缀的临时名
+        sample_dir = Path(tempfile.mkdtemp(prefix="PDFCropTool_示例_"))
+        path = str(sample_dir / "示例作业.pdf")
         try:
             pdfops.create_sample_pdf(path)
         except Exception as exc:
             logger.exception("生成示例失败")
             messagebox.showerror("示例生成失败", str(exc), parent=self.root)
             return
+        self.sample_path = path
         self._add_paths([path])
         self.set_status("已载入示例：框选一道题 → 导出新 PDF，就能看到预览效果")
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pymupdf
 from PIL import Image, ImageTk
 
-from . import pdfops
+from . import dpi, pdfops
 from .log import logger
 from .models import Card, WorkbenchState
 from .theme import (
@@ -23,7 +23,7 @@ from .theme import (
     apply_theme,
 )
 from .utils import open_folder
-from .widgets import ImageViewer, attach_tooltips
+from .widgets import ImageViewer, ScrollableFrame, attach_tooltips
 
 if TYPE_CHECKING:
     from .app import App
@@ -35,9 +35,11 @@ WORKBENCH_TIPS = {
     "删除本页": "删除当前页上的全部卡片（底稿模式不可用）。",
     "−": "缩小画布。也可按住 Ctrl 滚动鼠标滚轮。",
     "+": "放大画布。也可按住 Ctrl 滚动鼠标滚轮。",
-    "重置": "画布缩放恢复 80%。",
+    "适应窗口": "让整页恰好铺满画布；窗口放大时纸张随之放大。",
     "刷新选区": "主窗口新增或调整选区后，点这里刷新左侧列表。",
     "打开底稿 PDF": "选择一份 PDF 作为画布底稿：选区叠加在它的页面上导出。",
+    "隐藏选区栏": "收起左侧选区栏，把画布尽量放大；随时可以再展开。",
+    "显示选区栏": "重新展开左侧选区栏。",
     "导出 PDF": "按当前画布布局导出（画布所见即所得）。",
     "返回主界面": "关闭工作台回到主窗口；布局会自动保存，不会丢失。",
 }
@@ -68,14 +70,14 @@ class LayoutWorkbench(tk.Toplevel):
         self.app = app
         self.doc = app.doc
         self.selections = app.selections
-        self.title("拼版工作台（所见即所得） — 张悦 制作")
-        self.geometry("1280x860")
-        self.minsize(1100, 720)
+        self.title("拼版工作台（所见即所得）")
+        dpi.apply_window_size(self, 1340, 900, 1100, 720)
         apply_theme(self)
 
         base_rect = self.doc[0].rect
         self.page_w, self.page_h = base_rect.width, base_rect.height
         self.zoom = self.DEFAULT_ZOOM
+        self._fit_mode = True  # 默认适应窗口：窗口放大时纸张跟着放大
         self.cur_page = 0
         self.selected: int | None = None
 
@@ -92,6 +94,8 @@ class LayoutWorkbench(tk.Toplevel):
         self._float_win: tk.Toplevel | None = None
         self._float_photo: ImageTk.PhotoImage | None = None
         self._drag_card: tuple[str, int, tuple[float, float], tuple[float, float, float, float]] | None = None
+        self._origin = (0.0, 0.0)  # 纸张左上角在画布坐标系中的位置
+        self._resize_job: str | None = None
 
         self._build_ui()
         self._bind_events()
@@ -147,14 +151,18 @@ class LayoutWorkbench(tk.Toplevel):
         ttk.Button(bar, text="删除本页", command=self.delete_page).pack(side="left", padx=(4, 0))
         self._toolbar_separator(bar)
 
-        ttk.Button(bar, text="−", width=3, command=lambda: self.set_zoom(self.zoom - 0.1)).pack(side="left")
+        ttk.Button(bar, text="−", width=3, command=lambda: self.zoom_step(-0.1)).pack(side="left")
         self.zoom_label = ttk.Label(bar, text="80%", width=6, anchor="center", style="Muted.TLabel")
         self.zoom_label.pack(side="left", padx=4)
-        ttk.Button(bar, text="+", width=3, command=lambda: self.set_zoom(self.zoom + 0.1)).pack(side="left")
-        ttk.Button(bar, text="重置", command=lambda: self.set_zoom(self.DEFAULT_ZOOM)).pack(side="left", padx=(6, 0))
+        ttk.Button(bar, text="+", width=3, command=lambda: self.zoom_step(0.1)).pack(side="left")
+        ttk.Button(bar, text="适应窗口", command=self.fit_to_window).pack(side="left", padx=(6, 0))
         self._toolbar_separator(bar)
 
         ttk.Button(bar, text="打开底稿 PDF", style="Accent.TButton", command=self.open_base_pdf).pack(side="left")
+
+        # 想尽量扩大操作区时可一键收起左栏
+        self.side_btn = ttk.Button(bar, text="隐藏选区栏", style="Compact.TButton", command=self.toggle_side)
+        self.side_btn.pack(side="right")
 
     @staticmethod
     def _toolbar_separator(bar: ttk.Frame) -> None:
@@ -175,11 +183,14 @@ class LayoutWorkbench(tk.Toplevel):
     def _build_main(self) -> None:
         main = ttk.Frame(self, padding=(10, 4, 10, 0))
         main.pack(side="top", fill="both", expand=True)
+        self._main = main
 
-        left = ttk.Frame(main, width=300)
-        left.pack(side="left", fill="y")
-        left.pack_propagate(False)
-        ttk.Label(left, text="可用选区（按住拖到右侧画布）", wraplength=286).pack(anchor="w", pady=(0, 4))
+        # 左栏可滚动：窗口较矮或高 DPI 时内容不会溢出被裁
+        side = ScrollableFrame(main, width=dpi.px(self, 280))
+        side.pack(side="left", fill="y")
+        self.side = side
+        left = side.body
+        ttk.Label(left, text="可用选区（按住拖到右侧画布）", wraplength=dpi.px(self, 286)).pack(anchor="w", pady=(0, 4))
         self.src_list = tk.Listbox(
             left,
             height=11,
@@ -188,14 +199,22 @@ class LayoutWorkbench(tk.Toplevel):
             font=FONT_LIST,
             bg=PANEL,
         )
-        self.src_list.pack(fill="both", expand=True)
+        self.src_list.pack(fill="x")
         self.src_list.bind("<ButtonPress-1>", self.on_src_press)
         self.src_list.bind("<<ListboxSelect>>", self.on_src_select)
         self.src_list.bind("<Double-Button-1>", self.on_src_zoom)
         ttk.Button(left, text="刷新选区", command=self.refresh_sources).pack(fill="x", pady=(4, 6))
 
-        ttk.Label(left, text="选区预览（点击列表查看，双击放大）", wraplength=286).pack(anchor="w", pady=(0, 4))
-        pv_box = tk.Frame(left, height=230, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+        ttk.Label(left, text="选区预览（点击列表查看，双击放大）", wraplength=dpi.px(self, 286)).pack(
+            anchor="w", pady=(0, 4)
+        )
+        pv_box = tk.Frame(
+            left,
+            height=dpi.px(self, 230),
+            bg=PANEL,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+        )
         pv_box.pack(fill="x")
         pv_box.pack_propagate(False)
         self.src_preview = tk.Label(pv_box, bg=PANEL)
@@ -210,6 +229,7 @@ class LayoutWorkbench(tk.Toplevel):
 
         mid = ttk.Frame(main)
         mid.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        self._mid = mid
         self.canvas = tk.Canvas(mid, bg=CANVAS_BG, highlightthickness=1, highlightbackground=BORDER)
         self.hbar = ttk.Scrollbar(mid, orient="horizontal", command=self.canvas.xview)
         self.vbar = ttk.Scrollbar(mid, orient="vertical", command=self.canvas.yview)
@@ -221,6 +241,17 @@ class LayoutWorkbench(tk.Toplevel):
         self.canvas.bind("<B1-Motion>", self.on_canvas_motion)
         self.canvas.bind("<ButtonRelease-1>", self.on_canvas_release)
         self.canvas.bind("<Control-MouseWheel>", self.on_ctrl_wheel)
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+
+    def toggle_side(self) -> None:
+        """收起/展开左侧选区栏，给画布腾出最大操作面积。"""
+        if self.side.winfo_ismapped():
+            self.side.pack_forget()
+            self.side_btn.config(text="显示选区栏")
+        else:
+            self.side.pack(side="left", fill="y", before=self._mid)
+            self.side_btn.config(text="隐藏选区栏")
+        self.redraw()
 
     def _bind_events(self) -> None:
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -239,6 +270,9 @@ class LayoutWorkbench(tk.Toplevel):
     def _on_destroy(self, event) -> None:
         if event.widget is not self:
             return
+        if self._resize_job:
+            self.after_cancel(self._resize_job)
+            self._resize_job = None
         if self.base_doc is not None:
             self.base_doc.close()
             self.base_doc = None
@@ -303,16 +337,33 @@ class LayoutWorkbench(tk.Toplevel):
         else:
             self.base_label.config(text="底稿：无（白纸模式）")
 
+    def fit_zoom(self) -> float:
+        """让整页恰好放进画布的缩放倍率（以 96 DPI 的用户缩放为单位）。"""
+        margin = dpi.px(self, 16)
+        vw = max(self.canvas.winfo_width() - margin * 2, 1)
+        vh = max(self.canvas.winfo_height() - margin * 2, 1)
+        scale = dpi.ui_scale(self)
+        z = min(vw / (self.page_w * scale), vh / (self.page_h * scale))
+        return max(self.ZOOM_MIN, min(self.ZOOM_MAX, round(z, 2)))
+
+    def effective_zoom(self) -> float:
+        return self.fit_zoom() if self._fit_mode else self.zoom
+
+    def display_zoom(self) -> float:
+        """画布上 1 pt 对应的物理像素数（用户缩放 × 屏幕 DPI 倍率）。"""
+        return self.effective_zoom() * dpi.ui_scale(self)
+
     def get_base_image(self, page_idx: int) -> Image.Image | None:
-        """渲染底稿指定页为背景图（像素随当前缩放）。"""
+        """渲染底稿指定页为背景图（像素随当前显示缩放）。"""
         if self.base_doc is None or page_idx >= self.base_doc.page_count:
             return None
-        key = (page_idx, self.zoom)
+        zoom = self.display_zoom()
+        key = (page_idx, zoom)
         cached = self.base_thumb.get(key)
         if cached is not None:
             return cached
         try:
-            image = pdfops.render_page_image(self.base_doc, page_idx, self.zoom)
+            image = pdfops.render_page_image(self.base_doc, page_idx, zoom)
         except Exception:
             logger.exception("渲染底稿页失败")
             return None
@@ -358,7 +409,7 @@ class LayoutWorkbench(tk.Toplevel):
             self._src_photo = None
             return
         disp = image.copy()
-        disp.thumbnail((280, 224), Image.Resampling.LANCZOS)
+        disp.thumbnail((dpi.px(self, 280), dpi.px(self, 224)), Image.Resampling.LANCZOS)
         self._src_photo = ImageTk.PhotoImage(disp)
         self.src_preview.config(image=self._src_photo)
 
@@ -391,7 +442,7 @@ class LayoutWorkbench(tk.Toplevel):
             image = self.get_thumb(idx)
             if image is not None:
                 disp = image.copy()
-                disp.thumbnail((160, 160), Image.Resampling.LANCZOS)
+                disp.thumbnail((dpi.px(self, 160), dpi.px(self, 160)), Image.Resampling.LANCZOS)
                 self._float_photo = ImageTk.PhotoImage(disp)
                 tk.Label(self._float_win, image=self._float_photo, bg="white").pack()
         self._float_win.geometry(f"+{event.x_root + 10}+{event.y_root + 10}")
@@ -410,7 +461,9 @@ class LayoutWorkbench(tk.Toplevel):
 
         cx = self.canvas.canvasx(event.x_root - self.canvas.winfo_rootx())
         cy = self.canvas.canvasy(event.y_root - self.canvas.winfo_rooty())
-        px, py = cx / self.zoom, cy / self.zoom
+        dz = self.display_zoom()
+        ox, oy = self._origin
+        px, py = (cx - ox) / dz, (cy - oy) / dz
         sel = self.selections[idx]
         w = min(sel.rect.width, self.page_w)
         h = min(sel.rect.height, self.page_h)
@@ -424,34 +477,74 @@ class LayoutWorkbench(tk.Toplevel):
     # ── 画布：渲染 / 选中 / 拖动 / 缩放 ──────────────────────
 
     def set_zoom(self, zoom: float) -> None:
+        self._fit_mode = False
         self.zoom = max(self.ZOOM_MIN, min(self.ZOOM_MAX, round(zoom, 2)))
         self.zoom_label.config(text=f"{round(self.zoom * 100)}%")
         self.redraw()
 
+    def zoom_step(self, delta: float) -> None:
+        self.set_zoom(self.effective_zoom() + delta)
+
+    def fit_to_window(self) -> None:
+        """恢复「适应窗口」：纸张随视口大小自动等比缩放。"""
+        self._fit_mode = True
+        self.redraw()
+
     def on_ctrl_wheel(self, event) -> None:
-        self.set_zoom(self.zoom + (0.1 if event.delta > 0 else -0.1))
+        self.zoom_step(0.1 if event.delta > 0 else -0.1)
+
+    def _on_canvas_configure(self, _event=None) -> None:
+        """画布尺寸变化后重绘（拖动中不打断，做 60ms 防抖）。"""
+        if self._drag_card is not None:
+            return
+        if self._resize_job:
+            self.after_cancel(self._resize_job)
+        self._resize_job = self.after(60, self._redraw_after_resize)
+
+    def _redraw_after_resize(self) -> None:
+        self._resize_job = None
+        self.redraw()
 
     def redraw(self) -> None:
         self.canvas.delete("all")
         self._photos.clear()
-        z = self.zoom
+        z = self.display_zoom()
+        margin = dpi.px(self, 16)
         pw, ph = self.page_w * z, self.page_h * z
-        self.canvas.configure(scrollregion=(0, 0, pw + 40, ph + 40))
-        self.canvas.create_rectangle(4, 4, pw + 4, ph + 4, fill="#aaaaaa", outline="")
+        # 画布比纸张大时居中显示，否则留出可滚动边距
+        vw = max(self.canvas.winfo_width(), 1)
+        vh = max(self.canvas.winfo_height(), 1)
+        ox = max(margin, (vw - pw) / 2.0)
+        oy = max(margin, (vh - ph) / 2.0)
+        self._origin = (ox, oy)
+        self.canvas.configure(
+            scrollregion=(
+                0,
+                0,
+                max(vw, pw + margin * 2),
+                max(vh, ph + margin * 2),
+            )
+        )
+        shadow = dpi.px(self, 5)
+        self.canvas.create_rectangle(
+            ox + shadow, oy + shadow, ox + pw + shadow, oy + ph + shadow, fill="#9aa0a6", outline=""
+        )
         if self.base_doc is not None:
             image = self.get_base_image(self.cur_page)
             if image is not None:
                 photo = ImageTk.PhotoImage(image)
                 self._photos.append(photo)
-                self.canvas.create_image(0, 0, anchor="nw", image=photo)
-            self.canvas.create_rectangle(0, 0, pw, ph, outline="#888888", width=1)
+                self.canvas.create_image(ox, oy, anchor="nw", image=photo)
+            self.canvas.create_rectangle(ox, oy, ox + pw, oy + ph, outline="#888888", width=1)
         else:
-            self.canvas.create_rectangle(0, 0, pw, ph, fill="#ffffff", outline="#666666", width=1)
+            self.canvas.create_rectangle(ox, oy, ox + pw, oy + ph, fill="#ffffff", outline="#666666", width=1)
 
         self.page_var.set(f"{self.cur_page + 1} / {len(self.pages)}")
+        self.zoom_label.config(text=f"{round(z / dpi.ui_scale(self) * 100)}%")
+        thumb_zoom = max(2.0, z)
         for i, card in enumerate(self.pages[self.cur_page]):
-            x, y, w, h = card.x * z, card.y * z, card.w * z, card.h * z
-            image = self.get_thumb(card.item)
+            x, y, w, h = ox + card.x * z, oy + card.y * z, card.w * z, card.h * z
+            image = self.get_thumb(card.item, zoom=thumb_zoom)
             if image is not None:
                 disp = image.copy()
                 disp.thumbnail((max(1, int(w)), max(1, int(h))), Image.Resampling.LANCZOS)
@@ -467,19 +560,28 @@ class LayoutWorkbench(tk.Toplevel):
                 width=2 if i == self.selected else 1,
             )
             if i == self.selected:
+                pad = dpi.px(self, 8)
+                tip = dpi.px(self, 2)
                 self.canvas.create_rectangle(
-                    x + w - 8, y + h - 8, x + w + 2, y + h + 2, fill=SELECT_ACTIVE, outline="white", tags="handle"
+                    x + w - pad,
+                    y + h - pad,
+                    x + w + tip,
+                    y + h + tip,
+                    fill=SELECT_ACTIVE,
+                    outline="white",
+                    tags="handle",
                 )
         self.sync_state()
 
     def _card_at(self, px: float, py: float) -> tuple[int | None, str | None]:
         """返回 (卡片序号, 'resize'|'move')；px/py 为 pt 坐标，从最上层卡片开始命中。"""
         cards = self.pages[self.cur_page]
+        hit = dpi.px(self, 12) / self.display_zoom()
         for i in range(len(cards) - 1, -1, -1):
             card = cards[i]
             if card.x <= px <= card.right and card.y <= py <= card.bottom:
-                # 右下角 12 像素（换算成 pt）的小方块是缩放手柄
-                if px >= card.right - 12 / self.zoom and py >= card.bottom - 12 / self.zoom:
+                # 右下角的小方块是缩放手柄（命中范围按 DPI 缩放）
+                if px >= card.right - hit and py >= card.bottom - hit:
                     return i, "resize"
                 return i, "move"
         return None, None
@@ -487,8 +589,10 @@ class LayoutWorkbench(tk.Toplevel):
     def on_canvas_press(self, event) -> None:
         if self._drag_list is not None:
             return
-        px = self.canvas.canvasx(event.x) / self.zoom
-        py = self.canvas.canvasy(event.y) / self.zoom
+        dz = self.display_zoom()
+        ox, oy = self._origin
+        px = (self.canvas.canvasx(event.x) - ox) / dz
+        py = (self.canvas.canvasy(event.y) - oy) / dz
         index, mode = self._card_at(px, py)
         self.selected = index
         if index is not None:
@@ -500,8 +604,10 @@ class LayoutWorkbench(tk.Toplevel):
         if self._drag_card is None:
             return
         mode, index, (sx, sy), (ox, oy, ow, oh) = self._drag_card
-        px = self.canvas.canvasx(event.x) / self.zoom
-        py = self.canvas.canvasy(event.y) / self.zoom
+        dz = self.display_zoom()
+        cx, cy = self._origin
+        px = (self.canvas.canvasx(event.x) - cx) / dz
+        py = (self.canvas.canvasy(event.y) - cy) / dz
         dx, dy = px - sx, py - sy
         card = self.pages[self.cur_page][index]
         if mode == "move":

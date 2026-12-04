@@ -8,6 +8,9 @@
 - 版本：2.0.0（Python 3.14 重构版）
 - 依赖：Python ≥ 3.14、PyMuPDF ≥ 2.2、Pillow ≥ 13.0、tkinter（Python 自带）
 
+> 不想装 Python？到 [Releases](https://github.com/viechang/pdfcrop-tool/releases/latest)
+> 下载单文件 `PDFCropTool-v2.0.0.exe`，双击即用。
+
 ## 快速开始
 
 ### Windows：双击启动

@@ -1,189 +1,153 @@
 # PDF 选区裁剪合并工具
 
-在 PDF 页面上框选题目区域，按列表顺序拼成一页页新试卷；支持选区内**改写文字 /
-擦除内容**、**所见即所得拼版工作台**、底稿叠加与工程文件保存。
+> 从多份 PDF（或手机拍的试卷照片）里框出想要的题目，调整顺序、改掉旧题号，再拼成一份新 PDF。
+> **不是截图**：选区里的文字依然可选中、可搜索、放大不糊。
 
-- 创意来源：叶腾飞（原版《PDF 选区裁剪合并工具》1.1.0 作者）
-- 作者 / 维护：张悦（viechang@foxmail.com）
-- 版本：2.0.0（Python 3.14 重构版）
-- 依赖：Python ≥ 3.14、PyMuPDF ≥ 2.2、Pillow ≥ 13.0、tkinter（Python 自带）
+![Version](https://img.shields.io/badge/version-2.1.0-1F4E79)
+![Python](https://img.shields.io/badge/Python-3.14-3776AB)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
 
-> 不想装 Python？到 [Releases](https://github.com/viechang/pdfcrop-tool/releases/latest)
-> 下载单文件 `PDFCropTool-v2.0.0.exe`，双击即用。
+## 它能解决什么问题
+
+常见的 PDF 工具要么整页裁剪，要么让你截图贴图（文字选不中、放大就糊），要么上 OCR 重新排版。这个工具做的是一件更朴素的事：**保持原版式，把题目整块搬过来**，且输出仍是矢量文字。
+
+适合这些场景：
+
+- 老师从几套卷子里挑题组一份新卷，还要把「第 5 题」改成「第 1 题」
+- 家长把孩子散落在多份 PDF 里的错题挑出来，重排成一张练习页
+- 手上只有手机拍的试卷照片，想整理成一份能框选、能打印的 PDF
+- 在现成的试卷页面上补几道题，原有内容和排版一行都不能丢
+
+## 界面一览
+
+![主界面](screenshots/main_window.png)
+
+*主窗口：左边是页面，右边是选区列表、预览与改字工具。按钮悬停都有中文提示，第一次用可以直接点「载入示例」。*
+
+## 主要功能
+
+| 功能 | 说明 |
+| --- | --- |
+| 多 PDF 混选 | 一次可打开多份 PDF，右侧列表显示每份的页数并可点击切换；选区跨文件、跨页累积 |
+| 框选与排序 | 左键拖出矩形选区，右侧列表可预览、上移 / 下移、删除、清空本页；点击条目自动定位到来源页 |
+| 改题号 / 擦除 | 在选区预览图上框住目标文字，可改写（支持中文）或纯擦除；原字先真正删除再写新字 |
+| 主页导出 | 所有选区统一左对齐、按列表顺序自上而下拼版，放不下自动续页；导出前先看预览再确认 |
+| 拼版工作台 | 所见即所得画布：拖动卡片、右下角缩放、增删页、双击放大预览，摆成什么样导出就是什么样 |
+| 底稿叠加 | 可打开一份现成试卷当背景，保留它全部页面，再把选区盖到指定位置 |
+| 图片转 PDF | 把手机拍的试卷照片合成 PDF：一图一页，自动按 EXIF 摆正方向，可旋转 / 排序，选 A4 或原图尺寸 |
+| 工程保存 | PDF 列表、全部选区、改写 / 擦除、拼版布局存成 `.pdfcrop`，下次打开原样续做（`Ctrl+S`） |
+| 矢量保真 | 输出是原 PDF 内容的裁剪引用，不是位图；文字可选中、可搜索，放大打印不糊 |
+| 高分屏适配 | 100%～200% Windows 缩放下窗口、字号、页面尺寸一致缩放，不会糊或错位 |
 
 ## 快速开始
 
-### Windows：双击启动
+1. **拿到程序**：到 [Releases](https://github.com/viechang/pdfcrop-tool/releases/latest) 下载 `PDFCropTool-v2.1.0.exe`，双击即用，目标电脑不需要装 Python。也可以从源码运行，见下文。
+2. **熟悉一下**：第一次打开点「载入示例」，会生成一份 2 页的示例作业；在页面上按住左键拖出一个框，右侧列表就会出现一条选区。鼠标悬停在任何按钮上都有说明。
+3. **导出**：点底部「导出新 PDF」→ 弹出预览窗口确认页数与排版 → 点「确认导出」选择保存位置。取消不会产生任何文件。
 
-双击仓库根目录的 **`启动工具.pyw`** 即可（无控制台窗口）。
-若 `.pyw` 文件关联异常，可使用 **`启动工具.ps1`**（兼容 Windows PowerShell 5.1
-与 PowerShell 7+；双击前需把 `.ps1` 关联到 PowerShell，或右键选择「使用
-PowerShell 运行」）。
+常用快捷键：
 
-启动器会自动优先使用项目里的 `.venv`，找不到虚拟环境时回退到系统 Python。
+| 按键 | 作用 |
+| --- | --- |
+| `Ctrl+O` | 添加 PDF |
+| `Ctrl+I` | 从图片生成 PDF |
+| `Ctrl+E` | 导出新 PDF |
+| `Ctrl+S` | 保存工程 |
+| `Ctrl+P` | 打开拼版工作台 |
+| `Ctrl+Z` | 撤销最后一个选区 |
+| `Delete` | 删除当前选中的选区 |
+| `↑` / `↓` | 上移 / 下移选区（改变导出顺序） |
+| `Ctrl` + 滚轮 | 缩放预览（50%～300%） |
 
-首次使用（或换电脑）先安装依赖：
+> 翻页（上一页 / 下一页 / 输入页码）只在**当前 PDF 内**进行，避免选区页码错乱；要换文件请点右侧「PDF 文件」列表。
 
-```bat
-python -m venv .venv
-.venv\Scripts\python -m pip install -e .
-```
+## 两种导出方式
 
-### macOS：双击启动
+### 主界面导出：左对齐、自动续页
 
-在 Finder 中双击 **`启动工具.command`**（首次运行可能需在「系统设置 →
-隐私与安全性」中允许）。依赖安装：
+不需要操心位置。所有选区贴着输出页左边缘，按列表顺序往下排；这一页放不下就自动新建一张同尺寸页继续。输出页尺寸跟随源页尺寸。
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -e .
-```
+![导出预览](screenshots/export_preview.png)
 
-### 命令行运行
+*点「导出新 PDF」先弹预览：页数、选区数、改写处数一眼可见；确认之前不会写入任何文件。*
 
-```bash
-python -m pdfcrop            # 已 pip install -e . 或 PYTHONPATH=src
-python -m pdfcrop --version
-```
-
-## 功能
-
-- **多文件管理**：一次添加多个 PDF，虚拟合并成连续页码；支持加密 PDF。
-- **框选与排序**：左键拖拽框选区域；右侧列表点击定位、上移/下移调整导出顺序、
-  删除、清空本页；`Ctrl+Z` 撤销最后一个选区。
-- **选区内文字修改**：在右侧预览图上框住要改的字，输入新文字——导出时原字会被
-  真正擦除后重写；「擦除内容」模式只盖白擦除、不写字。中文/英文自动选字体。
-- **按序拼版导出**：所有选区左对齐、按列表顺序自上而下排版，放不下自动续页；
-  导出前先弹预览窗口，确认后才写入文件（全程内存生成，不落临时文件）。
-- **拼版工作台**：所见即所得画布，把选区拖到纸上自由摆放、拖动/缩放/删除，
-  增删页，可把选区叠加到一份「底稿 PDF」上导出；左栏可一键收起，给画布最大操作面积。
-- **工程文件**：`.pdfcrop`（JSON）保存 PDF 列表、选区、改写记录、拼版布局与视图，
-  下次打开原样续做；工程格式与 1.x 版完全兼容。
-- **易用性**：菜单栏 + 分组工具栏、按钮悬停提示、三步引导空界面、示例作业、
-  最近工程、快捷键；适配 100%～200% 系统缩放，窗口尺寸、字号与页面渲染一致缩放。
-
-## 界面预览
-
-![主窗口](screenshots/main_window.png)
+### 拼版工作台：自己摆位置
 
 ![拼版工作台](screenshots/workbench.png)
 
-## 目录结构
+顶部点「拼版工作台」进入：左侧是可用选区，拖到右侧画布上变成卡片；拖动卡片移动、拖右下角红色方块缩放、`Delete` 移除。画布上看到什么，导出的 PDF 就是什么。
 
-```
-PDF选区裁剪合并工具/
-├── 启动工具.pyw            # Windows 双击入口（pythonw，无控制台）
-├── 启动工具.ps1            # Windows PowerShell 备用入口（兼容 5.1 / pwsh 7+）
-├── 启动工具.command        # macOS 双击入口
-├── pyproject.toml
-├── LICENSE                 # PolyForm Noncommercial 1.0.0
-├── src/pdfcrop/
-│   ├── __main__.py         # python -m pdfcrop 入口
-│   ├── app.py              # 主窗口：预览/框选/选区管理/工程/导出
-│   ├── workbench.py        # 拼版工作台
-│   ├── pdfops.py           # PDF 核心：改写/擦除、拼版、布局导出、渲染
-│   ├── project.py          # .pdfcrop 工程读写与最近列表
-│   ├── models.py           # 数据模型（Rect / TextEdit / Selection / Card）
-│   ├── dpi.py              # Windows 高分屏适配（DPI 感知、缩放窗口与像素）
-│   ├── theme.py            # 配色、字体与 ttk 样式
-│   ├── widgets.py          # 悬停提示、导出预览、图片查看、滚动面板
-│   ├── log.py              # 日志与异常兜底
-│   ├── utils.py            # 平台工具（打开文件夹）
-│   └── assets/             # 应用图标 app.ico / app.png
-├── tests/                  # pytest：核心逻辑 + 工程文件 + GUI 冒烟
-├── tools/
-│   ├── build_exe.py        # 一键打包：Cython + PyInstaller + UPX + 去符号
-│   ├── make_icon.py        # 生成应用图标（多尺寸 ico）
-│   ├── packaging/          # 打包配置：spec、Cython 编译、PE 清理、自检入口
-│   ├── capture_screens.py  # 开发辅助：界面截图
-│   └── launcher.py         # 打包 / 无安装运行入口
-└── screenshots/            # README 界面预览图
-```
+- 默认「适应窗口」缩放：窗口拉大，纸张等比放大；点 ± 进入手动缩放，随时可点「适应窗口」恢复。
+- 左栏可一键收起，把画布尽量放大；点「← 返回主界面」选区不会丢失。
+- 顶部「打开底稿 PDF」可选一份试卷当画布背景：页数自动跟随底稿，导出时**先原样保留底稿全部页面**，再把选区按画布位置叠加上去。不打开底稿就是默认的白纸模式。
 
-## 测试
+![底稿叠加](screenshots/workbench_base.png)
+
+*底稿模式：整张试卷页当画布，把要保留的题目框拖到目标位置，导出时底稿原样保留、选区覆盖其上。*
+
+## 图片转 PDF
+
+![图片转 PDF](screenshots/image_to_pdf.png)
+
+顶部「图片转 PDF」（`Ctrl+I`）是给「手上只有照片」的情况准备的：
+
+- 支持 `jpg / png / bmp / tif / webp / gif`，可一次选多张，**一图一页**，列表顺序就是页序，可上移 / 下移
+- 手机照片的 EXIF 方向自动摆正，拍歪了还能「旋转 90°」；透明底 PNG 自动填白
+- 页面默认「A4 自适应方向」（竖图给竖版、横图给横版，等比居中留白边），也可固定 A4 竖 / 横版或选「原图尺寸」不留白
+- 画质可选标准 JPEG / 高画质 JPEG / 无损 PNG
+- 默认勾选「生成后自动加入主界面文件列表」：转换完窗口自动关闭，主界面直接切到这个新 PDF，接着就能照常框选题目
+
+两个限制：iPhone 的 **HEIC / HEIF 暂不支持**，请先用系统「照片」导出为 JPEG；横竖照片混排时若想让输出页尺寸统一，请固定 A4 竖版或横版。
+
+## 导出的到底是什么
+
+**不是截图，是矢量裁剪搬运。** 把源页内容整体引用成一个 Form XObject，再用裁剪窗口只显示框内的矩形。
+
+实测输出一页：文字可提取（能选中、复制、搜索），内嵌图片 0 个，矢量路径保留，文件才一千多字节。改写 / 擦除也是矢量层的：先真正删掉原字形再写入新文字，不是往图片上涂白。
+
+两点需要知道：
+
+- **擦除填的是白底**，只适合白底页面；原位置有底色或图片时会留一块白。
+- **裁剪 ≠ 删除**。框外内容在成品里看不见、也提取不出来，但数据仍留在文件里，专业 PDF 工具去掉裁剪路径有可能恢复。若卷子含不想外泄的答案、姓名或批注，不要只靠裁剪来「遮住」。
+
+## 常见问题
+
+**Q：擦除 / 改写后留下一块白？**
+A：见上，填的是白底，适合白底页面；有底色或图片的位置会有白块。
+
+**Q：为什么点「下一页」到不了第二份 PDF？**
+A：翻页被限定在当前文件内，防止选区页码错乱。换文件请点右侧「PDF 文件」列表。
+
+**Q：打开工程时提示找不到 PDF？**
+A：`.pdfcrop` 只记录 PDF 的文件路径，不打包 PDF 本体。请把工程和它引用的 PDF 放同一个文件夹，别移动或改名；万一移动了，程序会提示手动定位。
+
+**Q：不同尺寸的 PDF 混在一起会怎样？**
+A：主页输出页尺寸跟随源页；工作台以第一张卡片所在源页尺寸为输出页尺寸。想统一，建议先转成同一尺寸。
+
+**Q：`.pdfcrop` 能直接发给别人当卷子吗？**
+A：不能，它是工作进度不是成品。要交出去的文件请用「导出新 PDF」或工作台「导出 PDF」生成的 PDF。
+
+## 从源码运行与打包
+
+Windows 官方 Python 自带 `tkinter`；Linux / macOS 需要先装 `python3-tk`（本工具主要在 Windows 上使用）。
 
 ```bash
-.venv\Scripts\python -m pytest      # Windows
-.venv/bin/python -m pytest          # macOS / Linux
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -e .
+.venv\Scripts\python.exe -m pdfcrop
 ```
 
-覆盖：拼版顺序与续页、左对齐、改写/擦除、中文与旋转页、多 PDF 合并、布局导出与
-底稿叠加、工程文件往返与容错、最近列表、GUI 冒烟（无图形环境自动跳过）。
+Windows 下也可直接双击仓库根目录的 **`启动工具.pyw`**（无控制台窗口），启动器会自动优先使用项目里的 `.venv`。
 
-## 打包为 exe（Windows）
+打包成单文件 exe（Cython 编译 → PyInstaller → UPX 压缩 → PE 去符号）：
 
 ```bat
-python -m venv .venv
-.venv\Scripts\python -m pip install -e . pyinstaller cython
-.venv\Scripts\python tools\build_exe.py
+.venv\Scripts\python.exe -m pip install pyinstaller cython
+.venv\Scripts\python.exe tools\build_exe.py
 ```
 
-产物：`dist\PDF选区裁剪合并工具.exe`（单文件、无控制台、带图标）。默认链路是
-**Cython 编译 → PyInstaller onefile → UPX 压缩 → PE 去符号**，实测 **23.7 MiB**。
+产物：`dist\PDF选区裁剪合并工具.exe`（单文件、无控制台、带图标）。加 `--verify` 会另打一个控制台自检包，跑一遍渲染 / 拼版 / 图片转换 / 工程读写 / Tk 主窗口。
 
-| 口径 | 体积 | 说明 |
-| --- | --- | --- |
-| 默认（Cython + UPX） | 23.7 MiB | 业务模块全是机器码，无字节码可反编译 |
-| `--no-upx` | 29.5 MiB | 少一次解压，冷启动略快，但更容易被杀软误报为"正常 PE" |
-| 不做 Cython（改回 .pyc） | 23.3 MiB | 小 0.4 MiB，但 `pyinstxtractor` + 反编译器就能拿回源码 |
-| 未裁剪的 `--collect-all pymupdf` 目录版 | 134 MiB | 对照组：多收了版面分析模型与开发头文件 |
+## 支持作者
 
-体积构成（单文件内已压缩）：MuPDF 本体 ≈ 18 MB（`mupdfcpp64.dll` 26 MB +
-`_mupdf.pyd` 13 MB）、CPython 运行时 ≈ 2.7 MB、Tcl/Tk ≈ 3.2 MB、Pillow ≈ 1 MB、
-标准库与业务代码 ≈ 4 MB。也就是说**再往下压的空间只在 MuPDF**——除非自己裁剪重编
-MuPDF，否则 20 MB 左右就是这个技术栈的地板。
-
-脚本做的事：
-
-1. 把 `src/pdfcrop` 复制到 `build_exe/src`，用 Cython 编译成 `.pyd`（`binding`/`docstring`
-   全关）；项目路径含中文时自动把源码搬到 ASCII 目录再编译（MSVC 链接器不认 UTF-8 路径）；
-2. 排除 `pymupdf` 声明但运行时用不到的 `numpy / onnxruntime / pymupdf4llm / ...`，
-   以及 hook 自动收集进来的 49 MB 版面分析模型、6.7 MB 开发头文件、PIL 编解码插件；
-3. 清掉每个二进制的 PE 调试目录（PDB 路径）、Rich header、时间戳与校验和，
-   并把 VC 运行时统一取自 `System32`；
-4. `--verify` 会另打一个控制台版自检包，跑一遍渲染/拼版/工程读写/Tk 主窗口。
-
-> 说明：Python 打出来的 exe 不存在"绝对无法反编译"。Cython 让业务代码只剩机器码，
-> 逆向成本从"脚本级"抬到"逆向工程级"；但没有哪一层能阻止有决心的分析者。
-
-图标：`python tools\make_icon.py` 重新生成 `src/pdfcrop/assets/app.ico`（16→256 多尺寸）。
-
-### 关于 Nuitka（已实测，暂不可用）
-
-`tools/build_exe.py --backend nuitka` 保留着完整实现，但在当前技术栈上跑不通：
-PyMuPDF 的 `mupdf.py` 是 SWIG 生成的 2.7 MB 单文件，Nuitka 为其生成 210 万行 C 代码，
-MSVC 14.3 第二遍编译直接 `fatal error C1002: 堆空间不足`。另外 Nuitka onefile 用 zstd、
-没有 UPX 这一层，即便编译通过体积也会比现在的 23.7 MiB 更大。
-
-## 工程文件兼容
-
-`.pdfcrop` 是 JSON 文件（`format: "PDFCropTool Project"`, `version: 1`）。2.0 版
-读写格式与 1.x 完全一致，旧工程可直接打开；页码越界或损坏的选区会被丢弃并在
-状态栏提示。
-
-## 创意来源与致谢
-
-- 创意来源：叶腾飞 —— 原版《PDF 选区裁剪合并工具》1.1.0 的作者；本项目的功能设计、
-  交互流程与数据结构源自其作品。
-- 当前版本（2.0）作者与维护者：张悦（viechang@foxmail.com）。
-
-## 许可
-
-本项目采用 **PolyForm Noncommercial 1.0.0**：源码开放、免费使用、免费修改与
-分享，**仅限非商业用途**；商业使用需另行获得作者授权。完整条款见
-[LICENSE](LICENSE)。
-
-> Required Notice: Copyright 张悦 (viechang@foxmail.com)
->
-> 说明：带「禁止商用」限制的许可按 OSI 定义不属于严格意义的开源许可，
-> PolyForm Noncommercial 1.0.0 是与「开源、免费、不可商用」要求最接近的通行许可。
-
-## 第三方依赖与许可
-
-- **PyMuPDF**（AGPL-3.0 或 Artifex 商业授权）—— PDF 渲染、裁剪、redaction 与文字写入；
-- **Pillow**（MIT-CMU）—— 位图处理与 Tk 图像显示。
-
-本项目自身的代码按 PolyForm Noncommercial 1.0.0 发布。公开分发本项目（含打包产物）
-时，请同时遵守 PyMuPDF 的 AGPL-3.0 条款；商业用途需分别取得本项目作者与
-Artifex 的授权。
-
+<!-- 打赏信息暂留空 -->

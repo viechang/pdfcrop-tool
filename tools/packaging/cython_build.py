@@ -32,6 +32,7 @@ MODULES = (
     "__main__",
     "app",
     "dpi",
+    "imgpdf",
     "log",
     "models",
     "pdfops",

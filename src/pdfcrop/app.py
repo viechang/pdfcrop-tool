@@ -62,6 +62,7 @@ def set_window_icon(root: tk.Misc) -> None:
 BUTTON_TIPS = {
     "＋ 添加 PDF": "可一次选多个 PDF，反复添加会追加到末尾；已有选区不会丢失（Ctrl+O）。",
     "载入示例": "生成一份 2 页示例作业，直接用它练习框选、改编号和导出预览。",
+    "图片转 PDF": "把手机拍的试卷照片合成 PDF（一页一张），生成后自动加入文件列表，可直接框选。",
     "清空文件": "关闭全部 PDF 并清空选区。想留着下次继续做，请先用「保存工程」（Ctrl+S）。",
     "◀": "翻到上一页（只在当前 PDF 内翻页，不会跳到别的文件）。",
     "▶": "翻到下一页（只在当前 PDF 内翻页，不会跳到别的文件）。",
@@ -145,6 +146,7 @@ class App:
 
         file_menu = tk.Menu(menubar, tearoff=0, **font_kw)
         file_menu.add_command(label="添加 PDF…", accelerator="Ctrl+O", command=self.add_pdf)
+        file_menu.add_command(label="从图片生成 PDF…", accelerator="Ctrl+I", command=self.open_image_pdf)
         file_menu.add_command(label="载入示例", command=self.load_sample)
         file_menu.add_separator()
         file_menu.add_command(label="导出新 PDF…", accelerator="Ctrl+E", command=self.export_pdf)
@@ -203,6 +205,7 @@ class App:
 
         ttk.Button(bar, text="＋ 添加 PDF", style="Accent.TButton", command=self.add_pdf).pack(side="left")
         ttk.Button(bar, text="载入示例", command=self.load_sample).pack(side="left", padx=(6, 0))
+        ttk.Button(bar, text="图片转 PDF", command=self.open_image_pdf).pack(side="left", padx=(6, 0))
         self._toolbar_separator(bar)
 
         ttk.Button(bar, text="◀", width=3, command=self.prev_page).pack(side="left")
@@ -340,6 +343,7 @@ class App:
     def _bind_keys(self) -> None:
         bind = self.root.bind
         bind("<Control-o>", lambda _e: self.add_pdf())
+        bind("<Control-i>", lambda _e: self.open_image_pdf())
         bind("<Control-O>", lambda _e: self.open_project())  # Ctrl+Shift+O
         bind("<Control-s>", lambda _e: self.save_project())
         bind("<Control-S>", lambda _e: self.save_project(save_as=True))  # Ctrl+Shift+S
@@ -368,7 +372,7 @@ class App:
             f"版本：{__version__}（Python 3.14 重构版）\n"
             "许可：PolyForm Noncommercial 1.0.0\n"
             "　　　源码开放 · 免费使用 · 禁止商用\n\n"
-            "功能：多 PDF 选区裁剪、改写/擦除文字、所见即所得拼版导出、\n"
+            "功能：多 PDF 选区裁剪、改写/擦除文字、图片转 PDF、所见即所得拼版导出、\n"
             "底稿叠加、工程保存与导出预览。\n\n"
             f"日志：{tempfile.gettempdir()}\\PDFCropTool.log",
             heading="PDF 选区裁剪合并工具",
@@ -379,6 +383,7 @@ class App:
             self.root,
             "快捷键",
             "Ctrl+O        添加 PDF\n"
+            "Ctrl+I        从图片生成 PDF\n"
             "Ctrl+E        导出新 PDF\n"
             "Ctrl+S        保存工程\n"
             "Ctrl+Shift+O  打开工程\n"
@@ -1029,6 +1034,18 @@ class App:
         self.sample_path = path
         self._add_paths([path])
         self.set_status("已载入示例：框选一道题 → 导出新 PDF，就能看到预览效果")
+
+    # ── 图片转 PDF ────────────────────────────────────────────
+
+    def open_image_pdf(self) -> None:
+        """打开图片转 PDF 窗口；生成后的 PDF 自动加入文件列表。"""
+        if self._workbench_open():
+            messagebox.showinfo("提示", "请先关闭拼版工作台，再从图片生成 PDF。", parent=self.root)
+            self.workbench.lift()
+            return
+        from .imgpdf import ImageToPdfDialog
+
+        ImageToPdfDialog(self)
 
     # ── 工程保存 / 打开 / 最近 ────────────────────────────────
 

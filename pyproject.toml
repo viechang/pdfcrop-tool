@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdfcrop-tool"
-version = "2.0.0"
+version = "2.1.0"
 description = "PDF 选区裁剪合并工具：框选区域、改写/擦除文字、所见即所得拼版导出"
 readme = "README.md"
 requires-python = ">=3.14"

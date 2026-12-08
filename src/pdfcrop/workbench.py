@@ -259,6 +259,7 @@ class LayoutWorkbench(tk.Toplevel):
         self.bind("<B1-Motion>", self.on_global_motion)
         self.bind("<ButtonRelease-1>", self.on_global_release)
         self.bind("<Destroy>", self._on_destroy, add="+")
+        dpi.restore_position(self, "workbench")
 
     # ── 生命周期 ──────────────────────────────────────────────
 
@@ -312,6 +313,10 @@ class LayoutWorkbench(tk.Toplevel):
             messagebox.showerror("打开底稿失败", str(exc), parent=self)
             return
 
+        self.apply_base_document(doc, path)
+
+    def apply_base_document(self, doc: pymupdf.Document, path: str) -> None:
+        """把已打开的文档设为底稿：画布页数与底稿对齐，选区叠加在底稿页面上。"""
         if self.base_doc is not None:
             self.base_doc.close()
         self.base_doc = doc

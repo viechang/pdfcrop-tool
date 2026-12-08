@@ -9,18 +9,21 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes
 import sys
+import tempfile
 import time
 import tkinter as tk
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from PIL import ImageGrab
+import pymupdf
+from PIL import Image, ImageDraw, ImageGrab
 
-from pdfcrop import dpi
+from pdfcrop import dpi, pdfops
 from pdfcrop.app import App
+from pdfcrop.imgpdf import ImageToPdfDialog
 from pdfcrop.models import Card, Rect, Selection, TextEdit
-from pdfcrop.widgets import build_text_dialog
+from pdfcrop.widgets import PreviewDialog, build_text_dialog
 
 
 def _top_level_hwnd(window: tk.Misc) -> int:
@@ -53,6 +56,20 @@ def grab_window(window: tk.Misc, path: Path) -> None:
     print(f"saved {path}  ({image.width}x{image.height})")
 
 
+def _make_worksheet(path: Path) -> None:
+    """画一张示意图充当“手机拍的试卷”，供图片转 PDF 截图使用。"""
+    image = Image.new("RGB", (1200, 1600), (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((60, 60, 1140, 160), outline=(120, 120, 120), width=3)
+    for i in range(4):
+        top = 210 + i * 330
+        draw.rectangle((60, top, 1140, top + 280), outline=(170, 170, 170), width=3)
+        for line in range(3):
+            y = top + 50 + line * 72
+            draw.line((100, y, 900, y), fill=(200, 200, 200), width=4)
+    image.save(path, quality=88)
+
+
 def main() -> None:
     dpi.enable_dpi_awareness()
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "screenshots")
@@ -77,14 +94,34 @@ def main() -> None:
     # 关于对话框（自绘，与界面同字体）
     about = build_text_dialog(
         root,
-        "关于",
+        "调整截图用·关于",
         "创意来源：叶腾飞（原版 1.1.0）\n作者：张悦\n邮箱：viechang@foxmail.com\n"
-        "版本：2.0.0（Python 3.14 重构版）\n"
+        "版本：2.1.0（Python 3.14 重构版）\n"
         "许可：PolyForm Noncommercial 1.0.0\n　　　源码开放 · 免费使用 · 禁止商用",
         heading="PDF 选区裁剪合并工具",
     )
+    about.title("关于")
     grab_window(about, out / "about.png")
     about.destroy()
+
+    # 导出预览：多选区左对齐、自动续页
+    data, _pages, nrects = pdfops.compose_pdf_bytes(app.doc, app.selections)
+    preview = PreviewDialog(root, data, nrects, nedits=1)
+    root.update()
+    grab_window(preview, out / "export_preview.png")
+    preview.destroy()
+
+    # 图片转 PDF 对话框
+    shot_dir = Path(tempfile.mkdtemp(prefix="pdfcrop-screen-"))
+    first, second = shot_dir / "试卷正面.jpg", shot_dir / "试卷背面.jpg"
+    _make_worksheet(first)
+    _make_worksheet(second)
+    img_dialog = ImageToPdfDialog(app)
+    img_dialog.paths = [str(first), str(second)]
+    img_dialog._refresh(select=0)
+    root.update()
+    grab_window(img_dialog, out / "image_to_pdf.png")
+    img_dialog.close()
 
     # 工作台：两张卡片摆到画布上
     app.open_workbench()
@@ -96,8 +133,20 @@ def main() -> None:
     workbench.redraw()
     root.update()
     grab_window(workbench, out / "workbench.png")
-
     workbench.destroy()
+
+    # 工作台底稿模式：把示例作业当背景，选区叠在试卷页上
+    app.open_workbench()
+    base = app.workbench
+    base.update_idletasks()
+    base.apply_base_document(pymupdf.open(app.sample_path), app.sample_path)
+    base.pages[0].append(Card(0, 75, 430, 470, 120))
+    base.selected = 0
+    base.redraw()
+    root.update()
+    grab_window(base, out / "workbench_base.png")
+    base.destroy()
+
     root.destroy()
 
 

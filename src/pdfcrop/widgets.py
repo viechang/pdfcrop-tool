@@ -9,7 +9,7 @@ from tkinter import ttk
 import pymupdf
 from PIL import Image, ImageTk
 
-from . import pdfops
+from . import dpi, pdfops
 from .theme import BG, BORDER, CANVAS_BG, FONT, FONT_HEADING, FONT_SMALL
 
 
@@ -28,11 +28,7 @@ def build_text_dialog(master: tk.Misc, title: str, text: str, heading: str | Non
     ttk.Label(body, text=text, font=FONT, justify="left").pack(anchor="w")
     ttk.Button(body, text="确定", command=dialog.destroy).pack(anchor="e", pady=(14, 0))
     dialog.bind("<Escape>", lambda _e: dialog.destroy())
-    dialog.update_idletasks()
-    top = master.winfo_toplevel()
-    x = top.winfo_rootx() + (top.winfo_width() - dialog.winfo_width()) // 2
-    y = top.winfo_rooty() + (top.winfo_height() - dialog.winfo_height()) // 3
-    dialog.geometry(f"+{x}+{y}")
+    dpi.restore_position(dialog, f"text_dialog:{title}")
     return dialog
 
 
@@ -145,7 +141,7 @@ class PreviewDialog(tk.Toplevel):
     def __init__(self, master: tk.Misc, pdf_data: bytes, nrects: int = 0, nedits: int = 0):
         super().__init__(master)
         self.title("导出预览 · 确认后才会写入文件")
-        self.geometry("940x640")
+        dpi.apply_window_size(self, 940, 640, 700, 500)
         self.result = False
 
         doc = pymupdf.open(stream=pdf_data, filetype="pdf")
@@ -169,41 +165,41 @@ class PreviewDialog(tk.Toplevel):
             vbar.pack(side="right", fill="y")
             canvas.pack(side="left", fill="both", expand=True)
 
-            cell_w, cell_h = 290, 400
+            # 页数少时放大缩略图并减少列数，避免一页缩在角落里看不清
+            if shown == 1:
+                cols, tw, th = 1, 600, 470
+            elif shown == 2:
+                cols, tw, th = 2, 400, 470
+            else:
+                cols, tw, th = self.COLS, 260, 350
+            thumb_w, thumb_h = dpi.px(self, tw), dpi.px(self, th)
+            cell_w, cell_h = dpi.px(self, tw + 30), dpi.px(self, th + 50)
+            pad, label_h = dpi.px(self, 12), dpi.px(self, 22)
             for i in range(shown):
-                img = pdfops.render_page_image(doc, i, zoom=260.0 / doc[i].rect.width)
-                img.thumbnail((260, 350), Image.Resampling.LANCZOS)
+                img = pdfops.render_page_image(doc, i, zoom=thumb_w / doc[i].rect.width)
+                img.thumbnail((thumb_w, thumb_h), Image.Resampling.LANCZOS)
                 photo = ImageTk.PhotoImage(img)
-                canvas.create_text(
-                    12 + i % self.COLS * cell_w,
-                    12 + i // self.COLS * cell_h,
-                    anchor="nw",
-                    text=f"第 {i + 1} 页",
-                    fill="#333333",
-                )
+                x = pad + i % cols * cell_w
+                y = pad + i // cols * cell_h
+                canvas.create_text(x, y, anchor="nw", text=f"第 {i + 1} 页", fill="#333333")
                 canvas.create_rectangle(
-                    11 + i % self.COLS * cell_w,
-                    32 + i // self.COLS * cell_h,
-                    13 + i % self.COLS * cell_w + img.width,
-                    33 + i // self.COLS * cell_h + img.height,
+                    x - 1,
+                    y + label_h - 1,
+                    x + 1 + img.width,
+                    y + label_h + img.height,
                     outline="#888888",
                     width=1,
                 )
-                canvas.create_image(
-                    12 + i % self.COLS * cell_w,
-                    32 + i // self.COLS * cell_h,
-                    anchor="nw",
-                    image=photo,
-                )
+                canvas.create_image(x, y + label_h, anchor="nw", image=photo)
                 # 让 PhotoImage 存活到对话框关闭
                 self._photos = getattr(self, "_photos", [])
                 self._photos.append(photo)
-            rows = (shown + self.COLS - 1) // self.COLS
-            canvas.configure(scrollregion=(0, 0, self.COLS * cell_w + 20, rows * cell_h + 40))
+            rows = (shown + cols - 1) // cols
+            canvas.configure(scrollregion=(0, 0, cols * cell_w + 2 * pad, rows * cell_h + 2 * pad))
             if total > self.MAX_PAGES:
                 canvas.create_text(
-                    12,
-                    rows * cell_h + 4,
+                    pad,
+                    rows * cell_h,
                     anchor="nw",
                     text=f"仅预览前 {self.MAX_PAGES} 页，导出时仍会输出全部 {total} 页。",
                     fill="#555555",
@@ -219,6 +215,7 @@ class PreviewDialog(tk.Toplevel):
             side="right", padx=(0, 8)
         )
         self.bind("<Escape>", lambda _e: self._cancel())
+        dpi.restore_position(self, "export_preview")
 
     def _confirm(self) -> None:
         self.result = True
@@ -238,7 +235,7 @@ class ImageViewer(tk.Toplevel):
     def __init__(self, master: tk.Misc, image: Image.Image, title: str = "图片预览"):
         super().__init__(master)
         self.title(title)
-        self.geometry("960x720")
+        dpi.apply_window_size(self, 960, 720, 600, 420)
         self._image = image
         self._scale = 1.0
         self._photo: ImageTk.PhotoImage | None = None
@@ -263,6 +260,7 @@ class ImageViewer(tk.Toplevel):
         vbar.pack(side="right", fill="y")
         self._canvas.pack(side="left", fill="both", expand=True)
         self.bind("<Escape>", lambda _e: self.destroy())
+        dpi.restore_position(self, "image_viewer")
         self.after_idle(self.fit)
 
     def zoom_by(self, delta: float) -> None:

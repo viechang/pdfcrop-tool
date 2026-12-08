@@ -4,7 +4,7 @@
 设计要点：
 1. 源码优先取 ``build_exe/src``（Cython 编译后的 ``.pyd``），没有则回退 ``src``；
 2. 不收集 ``pymupdf`` 里 49 MB 的版面分析模型与 6.7 MB 的开发头文件；
-3. 剔除 PIL 的图片编解码插件（本项目只做 ``frombytes`` / ``resize`` / ``ImageTk``）；
+3. 剔除 PIL 中用不到的编解码插件（保留图片转 PDF 所需的 JPEG/PNG/BMP/TIFF/GIF/WebP）；
 4. 剔除 numpy / onnxruntime / pymupdf4llm 等被 pymupdf 声明但运行时用不到的依赖；
 5. ``optimize=2`` 去掉断言与 docstring，进一步压缩 PYZ。
 
@@ -65,7 +65,8 @@ EXCLUDES = [
     "distutils",
     "wheel",
     "pip",
-    # 本项目从不联网、不读写图像文件：SSL 与编解码插件都是纯负担
+    # 本项目从不联网：SSL 与无关编解码插件都是纯负担；
+    # 图片转 PDF 需要 JPEG / PNG / BMP / TIFF / GIF / WebP，这些插件保留
     "ssl",
     "_ssl",
     "_hashlib",  # 只用 random/tempfile 的散列，hashlib 会退回内置实现
@@ -78,7 +79,6 @@ EXCLUDES = [
     "PIL.ImageFont",
     "PIL.ImageDraw",
     "PIL.AvifImagePlugin",
-    "PIL.WebPImagePlugin",
     "PIL.Jpeg2KImagePlugin",
     "PIL.MpImagePlugin",
     # 标准库里用不到的重家伙
@@ -115,7 +115,6 @@ DROP_PREFIXES = (
     "pymupdf/py.typed",
     "api-ms-win-",              # Win10 自带 UCRT，这些兼容层用不上
     "PIL/_avif",                # AVIF 编解码 ~7.6 MB
-    "PIL/_webp",
     "PIL/_imagingcms",
     "PIL/_imagingft",
     "PIL/_imagingmath",
@@ -233,12 +232,12 @@ version_info = VSVersionInfo(
                     [
                         StringStruct("CompanyName", "张悦"),
                         StringStruct("FileDescription", "PDF 选区裁剪合并工具"),
-                        StringStruct("FileVersion", "2.0.0"),
+                        StringStruct("FileVersion", "2.1.0"),
                         StringStruct("InternalName", "pdfcrop"),
                         StringStruct("LegalCopyright", "创意来源：叶腾飞 · Copyright (c) 张悦 · PolyForm Noncommercial 1.0.0"),
                         StringStruct("OriginalFilename", f"{APP_NAME}.exe"),
                         StringStruct("ProductName", "PDF 选区裁剪合并工具"),
-                        StringStruct("ProductVersion", "2.0.0"),
+                        StringStruct("ProductVersion", "2.1.0"),
                     ],
                 )
             ]

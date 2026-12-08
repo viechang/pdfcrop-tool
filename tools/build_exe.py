@@ -154,8 +154,8 @@ def _nuitka_common(icon: Path, console: bool) -> list[str]:
         "--experimental=force-dependencies-pefile",
         "--company-name=张悦",
         "--product-name=PDF 选区裁剪合并工具",
-        "--file-version=2.0.0",
-        "--product-version=2.0.0",
+        "--file-version=2.1.0",
+        "--product-version=2.1.0",
         "--copyright=创意来源：叶腾飞 · Copyright (c) 张悦 · PolyForm Noncommercial 1.0.0",
     ]
 

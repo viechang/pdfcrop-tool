@@ -47,6 +47,16 @@ def check() -> int:
     layout = [[Card(0, 40, 40, 300, 120), Card(1, 40, 180, 300, 120)]]
     out.append(f"layout pages={pdfops.export_layout(doc, sels, layout, tmp / 'layout.pdf')}")
 
+    # 图片转 PDF：用真实 JPEG / PNG 走一遍解码 → 排版 → 写入，
+    # 验证打包时保留的 PIL 编解码插件确实可用
+    from pdfcrop.imgpdf import build_images_pdf
+
+    jpeg = tmp / "smoke.jpg"
+    Image.new("RGB", (320, 240), (40, 90, 160)).save(jpeg)
+    png = tmp / "smoke.png"
+    Image.new("RGBA", (240, 320), (200, 40, 40, 128)).save(png)
+    out.append(f"imgpdf pages={build_images_pdf([jpeg, png], tmp / 'images.pdf')}")
+
     proj = project.build_project([str(sample)], sels, WorkbenchState(), {})
     restored = project.restore(project.load_project(project.save_project(tmp / "demo.pdfcrop", proj)), doc.page_count)
     out.append(f"project roundtrip sels={len(restored[0])} workbench={restored[1] is not None}")
